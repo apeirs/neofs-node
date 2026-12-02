@@ -489,8 +489,11 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 		return err
 	}
 
-	var req, reqFirst *protoobject.PutRequest
-	var resp *protoobject.PutResponse
+	var (
+		req, reqFirst *protoobject.PutRequest
+		resp          *protoobject.PutResponse
+		firstMessage  = true
+	)
 
 	ps := newIntermediatePutStream(s.signer, stream, ctx, s.log)
 	for {
@@ -505,6 +508,8 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 
 		if reqFirst == nil {
 			reqFirst = req
+		} else {
+			firstMessage = false
 		}
 
 		//nolint:staticcheck // we must still support it yet
@@ -514,6 +519,10 @@ func (s *Server) Put(gStream protoobject.ObjectService_PutServer) error {
 			s.metrics.AddPutPayload(len(c))
 		}
 
+		if !firstMessage && util.NewSignatureSchemeRequest(reqFirst.MetaHeader) && req.MetaHeader != nil {
+			err = s.sendStatusPutResponse(gStream, newBadRequestError("meta header must be empty for chunk messages"), reqFirst)
+			return err
+		}
 		if err = util.VerifyRequestAPIVersion(req.MetaHeader.GetVersion()); err != nil {
 			err = s.sendStatusPutResponse(gStream, err, reqFirst) // assign for defer
 			return err
